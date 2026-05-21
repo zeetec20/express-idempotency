@@ -12,7 +12,7 @@ The product is an online invitation-maker. Most users land on the free plan; a f
 
 So we run a job every 12 hours, query free users whose `created_at` falls inside `[now-10d, now-7d)`, and send the offer. Each user falls into that window for ~3 days, and the cron fires 2×/day, so a single user is naturally scanned ~6 times. Each scan must not re-send. Worker crashes/retries must not re-send. A restart of Redis or the app must not re-send.
 
-The dedup record is a single Redis key per user with a 1-week TTL. Set it after the send succeeds; check it before sending. The TTL outlives the 3-day scan window with margin, so the key always exists while the user is still in scope.
+The dedup record is a single Redis key per user with a 1-week TTL. Set it **only when the send succeeds**; check it before sending. If the mock-send fails the key stays unset, so the next cron run finds the user again and retries. The TTL outlives the 3-day scan window with margin, so a successfully-sent flag always exists while the user is still in scope.
 
 ### Flow
 
@@ -38,7 +38,11 @@ The dedup record is a single Redis key per user with a 1-week TTL. Set it after 
                               │                                  │
                               │   yes ─► skip (already sent)     │
                               │   no  ─► send email              │
-                              │          SET key EX 604800       │
+                              │            success ─► SET key    │
+                              │                       EX 604800  │
+                              │            failure ─► no SET     │
+                              │                       (retry on  │
+                              │                        next run) │
                               └──────────────────────────────────┘
 ```
 
@@ -82,22 +86,25 @@ curl -X POST localhost:3000/admin/run-offers
 curl localhost:3000/healthz
 ```
 
-Run `/admin/run-offers` once and the server log shows:
+Run `/admin/run-offers` once and the server log shows something like:
 
 ```
 🔎 run (manual): 3 free user(s) in window
 📧 sent offer email to user 6 (post_signup_premium)
-📧 sent offer email to user 8 (post_signup_premium)
+✗ failed to send to user 8 — will retry next run
 📧 sent offer email to user 11 (post_signup_premium)
-   → sent: 3, skipped: 0
+   → sent: 2, skipped: 0, failed: 1
 ```
 
-Run it again immediately:
+The mock-send fails ~30% of the time (`MOCK_SEND_FAILURE_RATE`). Failed users get no Redis flag, so the next run retries them. Run it again immediately:
 
 ```
 🔎 run (manual): 3 free user(s) in window
-   → sent: 0, skipped: 3
+📧 sent offer email to user 8 (post_signup_premium)
+   → sent: 1, skipped: 2, failed: 0
 ```
+
+Users 6 and 11 are skipped (flag set last run). User 8 retried and succeeded. Keep hitting it until everyone is `skipped`.
 
 ## Configuration
 
@@ -109,6 +116,7 @@ Defaults live in `src/offers/types.ts`:
 | `SCAN_WINDOW_END_DAYS`   | 7                | newer bound — users registered ≥ 7 days ago  |
 | `SENT_FLAG_TTL_SECONDS`  | 604800 (7d)      | Redis flag lifetime                          |
 | `RUN_INTERVAL_MS`        | 12 × 3600 × 1000 | cron interval (`src/queue/offerQueue.ts`)    |
+| `MOCK_SEND_FAILURE_RATE` | 0.3              | mock-send failure probability (`src/services/offerService.ts`) — set to 0 to disable |
 
 DB + Redis hosts come from `.env` (copied from `.env.example` on first `bun run setup`).
 
