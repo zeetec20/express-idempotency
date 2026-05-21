@@ -1,4 +1,4 @@
-# express-bullmq-idempotency
+# Express Idempotency
 
 Demo of idempotent background email-sending: an "upgrade to premium" offer that goes out exactly once per free user, even though the producer fires repeatedly and the queue retries on failure.
 
@@ -103,12 +103,12 @@ Run it again immediately:
 
 Defaults live in `src/offers/types.ts`:
 
-| Constant                  | Value          | Meaning                                                 |
-| ------------------------- | -------------- | ------------------------------------------------------- |
-| `SCAN_WINDOW_START_DAYS`  | 10             | older bound — users registered ≤ 10 days ago            |
-| `SCAN_WINDOW_END_DAYS`    | 7              | newer bound — users registered ≥ 7 days ago             |
-| `SENT_FLAG_TTL_SECONDS`   | 604800 (7d)    | Redis flag lifetime                                     |
-| `RUN_INTERVAL_MS`         | 12 × 3600 × 1000 | cron interval (`src/queue/offerQueue.ts`)             |
+| Constant                 | Value            | Meaning                                      |
+| ------------------------ | ---------------- | -------------------------------------------- |
+| `SCAN_WINDOW_START_DAYS` | 10               | older bound — users registered ≤ 10 days ago |
+| `SCAN_WINDOW_END_DAYS`   | 7                | newer bound — users registered ≥ 7 days ago  |
+| `SENT_FLAG_TTL_SECONDS`  | 604800 (7d)      | Redis flag lifetime                          |
+| `RUN_INTERVAL_MS`        | 12 × 3600 × 1000 | cron interval (`src/queue/offerQueue.ts`)    |
 
 DB + Redis hosts come from `.env` (copied from `.env.example` on first `bun run setup`).
 
